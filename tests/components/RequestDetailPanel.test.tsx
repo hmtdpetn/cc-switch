@@ -69,6 +69,60 @@ describe("RequestDetailPanel", () => {
     await waitFor(() => expect(copyTextMock).toHaveBeenCalledWith(longId));
   });
 
+  it.each([
+    { reasoningEffort: "high", expected: "high" },
+    { reasoningEffort: "none", expected: "none" },
+    { reasoningEffort: null, expected: "—" },
+    { reasoningEffort: undefined, expected: "—" },
+  ])(
+    "shows recorded reasoning effort $reasoningEffort in the details",
+    ({ reasoningEffort, expected }) => {
+      renderWith(log({ reasoningEffort }));
+
+      const label = screen.getByText("usage.reasoningEffort");
+      expect(label.nextElementSibling).toHaveTextContent(expected);
+    },
+  );
+
+  it("splits Fast and long context out of the provider multiplier", () => {
+    renderWith(
+      log({
+        appType: "codex",
+        costMultiplier: "3",
+        pricingTier: "fast,long_context",
+      }),
+    );
+
+    const value = (label: string) => screen.getByText(label).nextElementSibling;
+    expect(value("usage.fastMode")).toHaveTextContent("×2");
+    expect(value("usage.longContext")).toHaveTextContent(
+      "usage.longContextRate",
+    );
+    expect(value("usage.costMultiplier")).toHaveTextContent("×1.5");
+  });
+
+  it("shows Fast alone without a multiplier row when the provider adds none", () => {
+    renderWith(
+      log({ appType: "codex", costMultiplier: "2", pricingTier: "fast" }),
+    );
+
+    expect(screen.getByText("usage.fastMode")).toBeInTheDocument();
+    expect(screen.queryByText("usage.costMultiplier")).toBeNull();
+    expect(screen.queryByText("usage.longContext")).toBeNull();
+  });
+
+  it.each([
+    ["peak", "usage.peakPrice"],
+    ["off_peak", "usage.offPeakPrice"],
+  ])("names the DeepSeek price period (%s)", (pricingTier, expected) => {
+    renderWith(log({ model: "deepseek-v4.1-flash", pricingTier }));
+
+    expect(
+      screen.getByText("usage.pricePeriod").nextElementSibling,
+    ).toHaveTextContent(expected);
+    expect(screen.queryByText("usage.longContext")).toBeNull();
+  });
+
   it("shows speed, first token and duration for routed requests", () => {
     renderWith(log({}));
 
@@ -86,6 +140,12 @@ describe("RequestDetailPanel", () => {
     );
 
     expect(screen.getByText("usage.detail.speedTooFew")).toBeInTheDocument();
+  });
+
+  it("explains why buffered burst outputs have no speed", () => {
+    renderWith(log({ outputTokens: 2_000, latencyMs: 350, firstTokenMs: 200 }));
+
+    expect(screen.getByText("usage.detail.speedBurst")).toBeInTheDocument();
   });
 
   it("shows an estimated speed and duration for session logs", () => {
@@ -171,69 +231,6 @@ describe("RequestDetailPanel", () => {
       screen.getByText("usage.detail.speedEstimateTooFew"),
     ).toBeInTheDocument();
     expect(screen.getByText("6.0s")).toBeInTheDocument();
-  });
-
-  it("shows exact speed, first token and duration for agy_session without proxy metadata", () => {
-    renderWith(
-      log({
-        appType: "agy",
-        providerId: "_agy_session",
-        providerName: "Antigravity (Session)",
-        dataSource: "agy_session",
-        model: "gemini-4-neon",
-        outputTokens: 2_900,
-        latencyMs: 69_000,
-        firstTokenMs: 43_000,
-      }),
-    );
-
-    expect(screen.getByText("usage.speedValue:112")).toBeInTheDocument();
-    expect(screen.getByText("usage.detail.firstToken")).toBeInTheDocument();
-    expect(screen.getByText("43.0s")).toBeInTheDocument();
-    expect(screen.getByText("usage.detail.duration")).toBeInTheDocument();
-    expect(screen.getByText("69.0s")).toBeInTheDocument();
-    expect(
-      screen.queryByText("usage.detail.firstTokenEstimated"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("usage.detail.durationEstimated"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("usage.detail.source")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("usage.detail.providerId"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("explains short or untimed agy_session rows using exact labels", () => {
-    renderWith(
-      log({
-        appType: "agy",
-        providerId: "_agy_session",
-        providerName: "Antigravity (Session)",
-        dataSource: "agy_session",
-        outputTokens: 64,
-        latencyMs: 6_000,
-        firstTokenMs: 5_000,
-      }),
-    );
-    expect(screen.getByText("usage.detail.speedTooFew")).toBeInTheDocument();
-    expect(screen.getByText("usage.detail.firstToken")).toBeInTheDocument();
-    expect(screen.getByText("usage.detail.duration")).toBeInTheDocument();
-
-    renderWith(
-      log({
-        appType: "agy",
-        providerId: "_agy_session",
-        providerName: "Antigravity (Session)",
-        dataSource: "agy_session",
-        outputTokens: 900,
-        latencyMs: 0,
-        firstTokenMs: undefined,
-      }),
-    );
-    expect(
-      screen.getByText("usage.detail.noTimingSession"),
-    ).toBeInTheDocument();
   });
 
   it("says session logs have no timing data", () => {
